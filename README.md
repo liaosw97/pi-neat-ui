@@ -4,11 +4,15 @@
 
 A local **pi** UI polish package: extension + themes.
 
-`pi-neat-ui` provides a polished powerline-style statusline, custom header, hint widget, working indicator, compact tool rendering, and theme presets.
+`pi-neat-ui` provides a polished statusline with three switchable styles, custom header, hint widget, working indicator, compact tool rendering, and theme presets.
 
 ## Features
 
-- Built-in powerline/emoji statusline with the same visual style as `@narumitw/pi-statusline`.
+- Built-in statusline with three styles, switchable with `/neat-statusline style=blocks|flat|stem`:
+  - `blocks` — powerline blocks with filled backgrounds and arrow separators (visual style of `@narumitw/pi-statusline`);
+  - `flat` — background-free segments joined by dim `·` separators;
+  - `stem` — each block starts with a colored `▎` stem, identity/environment on one row and status/metrics on the next, metrics right-aligned at the row end. Default.
+- Statusline wraps to extra rows instead of truncating segments, so narrow terminals keep every segment visible.
 - Cache-aware token segment:
   - `R` shows cache-read tokens, displayed even when zero;
   - `W` shows cache-write tokens, displayed even when zero;
@@ -24,7 +28,7 @@ A local **pi** UI polish package: extension + themes.
   - press `Ctrl+O` to expand details when needed.
 - Slash commands:
   - `/neat-ui` — toggle the extension UI polish.
-  - `/neat-statusline` — toggle the built-in statusline.
+  - `/neat-statusline` — toggle the built-in statusline; `/neat-statusline style=blocks|flat|stem` switches its style.
   - `/neat-tools` — switch tool rendering between `compact` and `verbose`.
   - `/neat-style` — switch layout density between `compact` and `spacious`.
   - `/neat-theme` — list or switch available themes.
@@ -94,6 +98,9 @@ The extension is enabled by default after loading.
 /neat-statusline         # Toggle built-in statusline
 /neat-statusline off     # Restore Pi built-in default footer
 /neat-statusline on      # Enable pi-neat-ui statusline
+/neat-statusline style=stem    # Stem style (default): colored block stems, metrics right-aligned
+/neat-statusline style=flat    # Flat style: no backgrounds, dim · separators
+/neat-statusline style=blocks  # Powerline style: filled blocks and arrow separators
 /neat-tools              # Toggle compact/verbose tool rendering
 /neat-tools verbose      # Show full tool output
 /neat-tools compact      # Show compact summaries
@@ -103,6 +110,27 @@ The extension is enabled by default after loading.
 /neat-theme neon-aurora  # Switch to dark neon theme
 /neat-theme paper-dawn   # Switch to light theme
 ```
+
+## Statusline styles
+
+The statusline wraps onto extra rows when the terminal is narrow. Three styles render that wrap differently; `style=` accepts the style name as-is (`/neat-statusline stem` also works).
+
+```text
+/neat-statusline style=stem
+░▒▓▎π sonnet-4 🧠 off   ▎📁 pi-neat-ui ▎🌿 main
+░▒▓▎⚙ idle 🪟 ctx 42% 🔢 ↑12k ↓3k ⚡62%              ▎💸 $0.12 ⏱ 5m 🕒 14:02
+
+/neat-statusline style=flat
+░▒▓ π sonnet-4 🧠 off · 📁 pi-neat-ui · 🌿 main · ⚙ idle · 🪟 ctx 42%
+░▒▓ 🔢 ↑12k ↓3k ⚡62% · 💸 $0.12 · ⏱ 5m · 🕒 14:02
+
+/neat-statusline style=blocks
+░▒▓ π sonnet-4 🧠 off  📁 pi-neat-ui  🌿 main  ⚙ idle 🪟 ctx 42% …  💸 $0.12 ⏱ 5m 🕒 14:02
+```
+
+- `stem` splits rows by meaning (identity/environment, then status/metrics) and right-aligns the metric block, so wrapping never splits a block mid-way.
+- `flat` keeps one continuous flow; only the dim `·` separators mark block boundaries.
+- `blocks` keeps the original powerline look: filled backgrounds and arrow separators. Each wrapped row repeats the lead bar and closes with its own arrow, so a wrapped statusline reads as several small bars instead of one.
 
 ## Statusline cache display
 

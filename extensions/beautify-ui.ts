@@ -4,7 +4,8 @@
  * - 美化 Header / Footer / Widget / Working indicator
  * - 默认折叠工具输出：保留调用行 + 结果摘要，隐藏大段细节
  * - /neat-tools：compact / verbose
- * - /neat-style：compact / spacious
+ * - /neat-style：compact / spacious（header 与工具提示的疏密）
+ * - /neat-statusline：on / off / style=blocks|flat|stem（statusline 样式）
  * - /neat-theme：切换已发现主题
  */
 
@@ -174,7 +175,30 @@ function getStatuslineBlockColors(block: StatuslineBlockName) {
 
 const STATUSLINE_LEAD = "░▒▓";
 const STATUSLINE_ARROW = "\uE0B4";
+const STATUSLINE_STEM = "▎";
 const STATUSLINE_CELL_GAP = 1;
+/** flat 样式的块间分隔符 */
+const STATUSLINE_FLAT_GAP = " · ";
+/** stem 样式的块间间隔：两格留白 + 块首竖条 */
+const STATUSLINE_STEM_GAP = `  ${STATUSLINE_STEM}`;
+
+type StatuslineStyle = "blocks" | "flat" | "stem";
+
+const STATUSLINE_STYLES: StatuslineStyle[] = ["blocks", "flat", "stem"];
+
+/**
+ * flat / stem 需要自成一体的前景色：blocks 的 fg 是配实心底用的，
+ * 直接拿来写字在深色背景上几乎不可见。
+ */
+const STATUSLINE_TEXT_COLORS: Record<StatuslineBlockName, string> = {
+	header: "#a3aed2",
+	directory: "#7aa2f7",
+	git: "#9ece6a",
+	runtime: "#7dcfff",
+	meter: "#e0af68",
+};
+
+const STATUSLINE_SEPARATOR_COLOR = "#565f89";
 
 interface StatuslineBlock {
 	name: StatuslineBlockName;
@@ -213,40 +237,62 @@ function buildStatuslineCells(blocks: StatuslineBlock[], width: number): Statusl
 	});
 }
 
-function layoutStatuslineRows(cells: StatuslineCell[], width: number): StatuslineCell[][] {
+interface StatuslineWrapOptions {
+	/** 引导符与行首片段之间的间隔宽度 */
+	leadGap: number;
+	gapSameBlock: number;
+	gapNewBlock: number;
+	/** 行末必须留出的宽度（blocks 的闭合箭头） */
+	reserve: number;
+}
+
+const STATUSLINE_WRAP_OPTIONS: Record<StatuslineStyle, StatuslineWrapOptions> = {
+	blocks: {
+		leadGap: 1,
+		gapSameBlock: 1,
+		gapNewBlock: 1 + visibleWidth(STATUSLINE_ARROW),
+		reserve: visibleWidth(STATUSLINE_ARROW),
+	},
+	flat: { leadGap: 1, gapSameBlock: 1, gapNewBlock: visibleWidth(STATUSLINE_FLAT_GAP), reserve: 0 },
+	stem: {
+		leadGap: visibleWidth(STATUSLINE_STEM),
+		gapSameBlock: 1,
+		gapNewBlock: visibleWidth(STATUSLINE_STEM_GAP),
+		reserve: 0,
+	},
+};
+
+/** 贪心折行：只在片段之间断开，行末留出 reserve。 */
+function wrapStatuslineCells(cells: StatuslineCell[], width: number, options: StatuslineWrapOptions): StatuslineCell[][] {
 	const leadWidth = visibleWidth(STATUSLINE_LEAD);
-	const arrowWidth = visibleWidth(STATUSLINE_ARROW);
 	const rows: StatuslineCell[][] = [];
 	let row: StatuslineCell[] = [];
 	let rowWidth = leadWidth;
-	let lastBlock: StatuslineBlockName | undefined;
-
-	const flush = () => {
-		if (row.length === 0) return;
-		rows.push(row);
-		row = [];
-		rowWidth = leadWidth;
-		lastBlock = undefined;
-	};
 
 	for (const cell of cells) {
-		const content = STATUSLINE_CELL_GAP + visibleWidth(cellContent(cell));
-		// 每行末尾还有一枚闭合箭头，必须计入预算，否则刚好放下的行会被截掉半个片段
-		const closingWidth = arrowWidth;
-		let need = content + (lastBlock && lastBlock !== cell.block ? arrowWidth : 0);
-		if (row.length > 0 && rowWidth + need + closingWidth > width) {
-			flush();
-			need = content; // 空行没有左箭头
+		const contentWidth = visibleWidth(cellContent(cell));
+		const previous = row.at(-1);
+		if (previous === undefined) {
+			row.push(cell);
+			rowWidth += options.leadGap + contentWidth;
+			continue;
+		}
+		const gap = previous.block === cell.block ? options.gapSameBlock : options.gapNewBlock;
+		if (rowWidth + gap + contentWidth + options.reserve > width) {
+			rows.push(row);
+			row = [cell];
+			rowWidth = leadWidth + options.leadGap + contentWidth;
+			continue;
 		}
 		row.push(cell);
-		rowWidth += need;
-		lastBlock = cell.block;
+		rowWidth += gap + contentWidth;
 	}
-	flush();
+
+	if (row.length > 0) rows.push(row);
 	return rows;
 }
 
-function renderStatuslineRow(row: StatuslineCell[], width: number): string {
+function renderBlocksRow(row: StatuslineCell[]): string {
 	let line = ansiFg(TOKYO_NIGHT_COLORS.lead, STATUSLINE_LEAD);
 	let lastBlock: StatuslineBlockName | undefined;
 	for (const cell of row) {
@@ -258,13 +304,111 @@ function renderStatuslineRow(row: StatuslineCell[], width: number): string {
 		lastBlock = cell.block;
 	}
 	if (lastBlock) line += ansiFg(getStatuslineBlockColors(lastBlock).bg, STATUSLINE_ARROW);
-	return truncateToWidth(line, width, STATUSLINE_ARROW);
+	return line;
 }
 
-export function renderStatusline(width: number, ctx: any, footerData: any, runtime: RuntimeState): string[] {
+function renderFlatRow(row: StatuslineCell[]): string {
+	let line = ansiFg(TOKYO_NIGHT_COLORS.lead, STATUSLINE_LEAD);
+	let lastBlock: StatuslineBlockName | undefined;
+	for (const cell of row) {
+		if (lastBlock === undefined || lastBlock === cell.block) line += " ";
+		else line += ansiFg(STATUSLINE_SEPARATOR_COLOR, STATUSLINE_FLAT_GAP);
+		line += ansiFg(STATUSLINE_TEXT_COLORS[cell.block], cellContent(cell));
+		lastBlock = cell.block;
+	}
+	return line;
+}
+
+interface StatuslinePart {
+	text: string;
+	width: number;
+}
+
+function stemCellPart(cell: StatuslineCell, previous: StatuslineCell | undefined): StatuslinePart {
+	const color = STATUSLINE_TEXT_COLORS[cell.block];
+	const content = cellContent(cell);
+	const plainGap = previous === undefined ? STATUSLINE_STEM : previous.block === cell.block ? " " : STATUSLINE_STEM_GAP;
+	const gap = plainGap.includes(STATUSLINE_STEM)
+		? plainGap.replace(STATUSLINE_STEM, ansiFg(color, STATUSLINE_STEM))
+		: plainGap;
+	return { text: `${gap}${ansiFg(color, content)}`, width: visibleWidth(plainGap) + visibleWidth(content) };
+}
+
+function stemRowParts(row: StatuslineCell[]): StatuslinePart[] {
+	return row.map((cell, index) => stemCellPart(cell, row[index - 1]));
+}
+
+/** 行尾块（meter）连续片段的起点，用于右对齐。 */
+function trailingBlockStart(row: StatuslineCell[]): number {
+	const lastBlock = row.at(-1)?.block;
+	let start = row.length;
+	while (start > 0 && row[start - 1]?.block === lastBlock) start -= 1;
+	return start;
+}
+
+function partsWidth(parts: StatuslinePart[]): number {
+	let total = 0;
+	for (const part of parts) total += part.width;
+	return total;
+}
+
+function renderStemRow(row: StatuslineCell[], width: number, alignLastBlock: boolean): string {
+	const parts = stemRowParts(row);
+	const split = alignLastBlock ? trailingBlockStart(row) : parts.length;
+	const left = parts.slice(0, split);
+	const right = parts.slice(split);
+	const padding = Math.max(0, width - visibleWidth(STATUSLINE_LEAD) - partsWidth(left) - partsWidth(right));
+	const line = [
+		ansiFg(TOKYO_NIGHT_COLORS.lead, STATUSLINE_LEAD),
+		...left.map((part) => part.text),
+		" ".repeat(padding),
+		...right.map((part) => part.text),
+	].join("");
+	return truncateToWidth(line, width, "…");
+}
+
+/** stem 的固定分行：身份/环境一行，状态/计量一行，计量贴行末右对齐。 */
+const STEM_TIERS: { blocks: StatuslineBlockName[]; alignLastBlock: boolean }[] = [
+	{ blocks: ["header", "directory", "git"], alignLastBlock: false },
+	{ blocks: ["runtime", "meter"], alignLastBlock: true },
+];
+
+function renderStemStatusline(cells: StatuslineCell[], width: number): string[] {
+	return STEM_TIERS.flatMap((tier) => {
+		const rows = wrapStatuslineCells(
+			cells.filter((cell) => tier.blocks.includes(cell.block)),
+			width,
+			STATUSLINE_WRAP_OPTIONS.stem,
+		);
+		return rows.map((row, index) => renderStemRow(row, width, tier.alignLastBlock && index === rows.length - 1));
+	});
+}
+
+export function renderStatusline(
+	width: number,
+	ctx: any,
+	footerData: any,
+	runtime: RuntimeState,
+	style: StatuslineStyle,
+): string[] {
 	if (width <= 0) return [];
 	const cells = buildStatuslineCells(buildStatuslineBlocks(ctx, footerData, runtime), width);
-	return layoutStatuslineRows(cells, width).map((row) => renderStatuslineRow(row, width));
+	if (style === "blocks") {
+		return wrapStatuslineCells(cells, width, STATUSLINE_WRAP_OPTIONS.blocks).map((row) =>
+			truncateToWidth(renderBlocksRow(row), width, STATUSLINE_ARROW),
+		);
+	}
+	if (style === "flat") {
+		return wrapStatuslineCells(cells, width, STATUSLINE_WRAP_OPTIONS.flat).map((row) =>
+			truncateToWidth(renderFlatRow(row), width, "…"),
+		);
+	}
+	return renderStemStatusline(cells, width);
+}
+
+function parseStatuslineStyle(value: string): StatuslineStyle | undefined {
+	const candidate = value.replace(/^style\s*[=:]?\s*/u, "");
+	return STATUSLINE_STYLES.find((style) => style === candidate);
 }
 
 function buildStatuslineSegments(ctx: any, footerData: any, runtime: RuntimeState): StatuslineSegment[] {
@@ -526,6 +670,7 @@ export default function (pi: ExtensionAPI) {
 	let style: ToolStyle = "compact";
 	let preferredTheme = "dark";
 	let statuslineEnabled = true;
+	let statuslineStyle: StatuslineStyle = "stem";
 	const runtime: RuntimeState = {
 		activeTools: new Map(),
 		isStreaming: false,
@@ -565,7 +710,7 @@ export default function (pi: ExtensionAPI) {
 				},
 				invalidate() {},
 				render(width: number) {
-					const lines = renderStatusline(width, ctx, footerData, runtime);
+					const lines = renderStatusline(width, ctx, footerData, runtime, statuslineStyle);
 					const extensionStatusline = renderExtensionStatusline(width, footerData);
 					if (extensionStatusline) lines.push(extensionStatusline);
 					return lines;
@@ -665,9 +810,21 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("neat-statusline", {
-		description: "切换 pi-neat-ui 内置 statusline（含缓存命中率）",
+		description: "切换 pi-neat-ui 内置 statusline（含缓存命中率）：on / off / style=blocks|flat|stem",
 		handler: async (args, ctx: any) => {
 			const value = (args || "").trim().toLowerCase();
+			const requestedStyle = parseStatuslineStyle(value);
+			if (requestedStyle) {
+				statuslineStyle = requestedStyle;
+				refreshStatusline();
+				if (ctx.hasUI) ctx.ui.notify(`statusline 样式：${statuslineStyle}`, "info");
+				return;
+			}
+			if (value !== "" && value !== "on" && value !== "off") {
+				if (ctx.hasUI) ctx.ui.notify(`未知参数：${value}。可用：on、off、style=blocks|flat|stem`, "error");
+				return;
+			}
+
 			if (value === "on") statuslineEnabled = true;
 			else if (value === "off") statuslineEnabled = false;
 			else statuslineEnabled = !statuslineEnabled;

@@ -4,11 +4,15 @@
 
 一个用于 **pi** 的本地 UI 美化包：扩展 + 主题套件。
 
-`pi-neat-ui` 内置 powerline 风格 statusline，同时提供自定义 Header、提示 Widget、working indicator、工具输出紧凑渲染，以及主题预设。
+`pi-neat-ui` 内置三种样式的 statusline，同时提供自定义 Header、提示 Widget、working indicator、工具输出紧凑渲染，以及主题预设。
 
 ## 功能
 
-- 内置 powerline/emoji statusline，视觉风格保持 `@narumitw/pi-statusline` 的样式。
+- 内置 statusline 支持三种样式，用 `/neat-statusline style=blocks|flat|stem` 切换：
+  - `blocks`：powerline 实心色块 + 箭头分隔，视觉风格保持 `@narumitw/pi-statusline` 的样式；
+  - `flat`：无底色，块之间只用暗色 `·` 分隔；
+  - `stem`：每块以同色 `▎` 竖条开头，身份/环境占一行、状态/计量占下一行，计量贴行末右对齐。默认样式。
+- 宽度不够时 statusline 折行而不是截断，窄终端下所有片段都能看见。
 - 缓存感知 token 段：
   - `R` 表示 cache-read tokens，即使为 0 也显示；
   - `W` 表示 cache-write tokens，即使为 0 也显示；
@@ -24,7 +28,7 @@
   - 需要细节时按 `Ctrl+O` 展开。
 - 内置命令：
   - `/neat-ui`：开关 UI 美化。
-  - `/neat-statusline`：开关内置 statusline。
+  - `/neat-statusline`：开关内置 statusline；`/neat-statusline style=blocks|flat|stem` 切换样式。
   - `/neat-tools`：切换工具渲染 `compact` / `verbose`。
   - `/neat-style`：切换布局密度 `compact` / `spacious`。
   - `/neat-theme`：列出或切换可用主题。
@@ -94,6 +98,9 @@ pi -e ./pi-neat-ui/extensions/beautify-ui.ts
 /neat-statusline         # 开关内置 statusline
 /neat-statusline off     # 恢复 Pi 内置默认 footer
 /neat-statusline on      # 启用 pi-neat-ui statusline
+/neat-statusline style=stem    # stem 样式（默认）：块首竖条，计量右对齐
+/neat-statusline style=flat    # flat 样式：无底色，暗色 · 分隔
+/neat-statusline style=blocks  # blocks 样式：实心 powerline 色块 + 箭头
 /neat-tools              # compact/verbose 之间切换
 /neat-tools verbose      # 显示完整工具输出
 /neat-tools compact      # 折叠为摘要
@@ -103,6 +110,27 @@ pi -e ./pi-neat-ui/extensions/beautify-ui.ts
 /neat-theme neon-aurora  # 切深色霓虹主题
 /neat-theme paper-dawn   # 切浅色主题
 ```
+
+## Statusline 样式
+
+终端变窄时 statusline 会折成多行。三种样式对折行的处理不同；`style=` 也可直接省略写成 `/neat-statusline stem`。
+
+```text
+/neat-statusline style=stem
+░▒▓▎π sonnet-4 🧠 off   ▎📁 pi-neat-ui ▎🌿 main
+░▒▓▎⚙ idle 🪟 ctx 42% 🔢 ↑12k ↓3k ⚡62%              ▎💸 $0.12 ⏱ 5m 🕒 14:02
+
+/neat-statusline style=flat
+░▒▓ π sonnet-4 🧠 off · 📁 pi-neat-ui · 🌿 main · ⚙ idle · 🪟 ctx 42%
+░▒▓ 🔢 ↑12k ↓3k ⚡62% · 💸 $0.12 · ⏱ 5m · 🕒 14:02
+
+/neat-statusline style=blocks
+░▒▓ π sonnet-4 🧠 off  📁 pi-neat-ui  🌿 main  ⚙ idle 🪟 ctx 42% …  💸 $0.12 ⏱ 5m 🕒 14:02
+```
+
+- `stem`：按语义分行（先是身份/环境，再是状态/计量），计量块贴右；折行永远落在块边界上。
+- `flat`：一条连续的流，只用暗色 `·` 标出块边界，折行处看不出断裂。
+- `blocks`：保留原来的 powerline 观感（实心底 + 箭头）。每折一行都会重复引导符并以箭头收尾，所以多行读起来像几条独立的小色块条。
 
 ## Statusline 缓存显示
 
