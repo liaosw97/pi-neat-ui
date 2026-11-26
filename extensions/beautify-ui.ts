@@ -357,7 +357,7 @@ function renderStemRow(row: StatuslineCell[], width: number, alignLastBlock: boo
 	const split = alignLastBlock ? trailingBlockStart(row) : parts.length;
 	const left = parts.slice(0, split);
 	const right = parts.slice(split);
-	const padding = Math.max(0, width - visibleWidth(STATUSLINE_LEAD) - partsWidth(left) - partsWidth(right));
+	const padding = right.length > 0 ? Math.max(0, width - visibleWidth(STATUSLINE_LEAD) - partsWidth(left) - partsWidth(right)) : 0;
 	const line = [
 		ansiFg(TOKYO_NIGHT_COLORS.lead, STATUSLINE_LEAD),
 		...left.map((part) => part.text),
@@ -367,13 +367,17 @@ function renderStemRow(row: StatuslineCell[], width: number, alignLastBlock: boo
 	return truncateToWidth(line, width, "…");
 }
 
-/** stem 的固定分行：身份/环境一行，状态/计量一行，计量贴行末右对齐。 */
+/** stem 的语义分行：身份/环境一行、状态/计量一行；整条能放进一行时不分行。 */
 const STEM_TIERS: { blocks: StatuslineBlockName[]; alignLastBlock: boolean }[] = [
 	{ blocks: ["header", "directory", "git"], alignLastBlock: false },
 	{ blocks: ["runtime", "meter"], alignLastBlock: true },
 ];
 
 function renderStemStatusline(cells: StatuslineCell[], width: number): string[] {
+	const rows = wrapStatuslineCells(cells, width, STATUSLINE_WRAP_OPTIONS.stem);
+	if (rows.length === 1 && rows[0] !== undefined) {
+		return [renderStemRow(rows[0], width, false)];
+	}
 	return STEM_TIERS.flatMap((tier) => {
 		const rows = wrapStatuslineCells(
 			cells.filter((cell) => tier.blocks.includes(cell.block)),
