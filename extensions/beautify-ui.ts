@@ -19,7 +19,7 @@ import {
 	createReadToolDefinition,
 	createWriteToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 const LOGO = [
 	"",
@@ -172,32 +172,99 @@ function getStatuslineBlockColors(block: StatuslineBlockName) {
 	return TOKYO_NIGHT_COLORS[block];
 }
 
-function renderStatusline(width: number, ctx: any, footerData: any, runtime: RuntimeState) {
-	if (width <= 0) return "";
-	const segments = buildStatuslineSegments(ctx, footerData, runtime);
-	const blocksByName = new Map<StatuslineBlockName, StatuslineSegment[]>();
-	for (const segment of segments) {
-		const blockSegments = blocksByName.get(segment.block) ?? [];
-		blockSegments.push(segment);
-		blocksByName.set(segment.block, blockSegments);
-	}
+const STATUSLINE_LEAD = "░▒▓";
+const STATUSLINE_ARROW = "\uE0B4";
+const STATUSLINE_CELL_GAP = 1;
 
-	const blocks = STATUSLINE_BLOCK_ORDER.flatMap((name) => {
-		const blockSegments = blocksByName.get(name);
-		return blockSegments ? [{ name, segments: blockSegments }] : [];
+interface StatuslineBlock {
+	name: StatuslineBlockName;
+	segments: StatuslineSegment[];
+}
+
+interface StatuslineCell {
+	block: StatuslineBlockName;
+	segments: StatuslineSegment[];
+}
+
+function cellContent(cell: StatuslineCell): string {
+	return cell.segments.map(formatStatuslineSegmentText).join(" ");
+}
+
+function buildStatuslineBlocks(ctx: any, footerData: any, runtime: RuntimeState): StatuslineBlock[] {
+	const byName = new Map<StatuslineBlockName, StatuslineSegment[]>();
+	for (const segment of buildStatuslineSegments(ctx, footerData, runtime)) {
+		const list = byName.get(segment.block) ?? [];
+		list.push(segment);
+		byName.set(segment.block, list);
+	}
+	return STATUSLINE_BLOCK_ORDER.flatMap((name) => {
+		const segments = byName.get(name);
+		return segments ? [{ name, segments }] : [];
 	});
+}
 
-	let line = ansiFg(TOKYO_NIGHT_COLORS.lead, "░▒▓");
-	for (const [index, block] of blocks.entries()) {
-		const colors = getStatuslineBlockColors(block.name);
-		const previous = index === 0 ? undefined : getStatuslineBlockColors(blocks[index - 1]?.name ?? "header");
-		if (previous) line += ansiStyle("", { fg: previous.bg, bg: colors.bg });
-		line += ansiStyle(` ${block.segments.map(formatStatuslineSegmentText).join(" ")}`, colors);
+/** 块能整块放进一个空行时保持原子；否则降级为逐片段。 */
+function buildStatuslineCells(blocks: StatuslineBlock[], width: number): StatuslineCell[] {
+	const leadWidth = visibleWidth(STATUSLINE_LEAD);
+	return blocks.flatMap((block): StatuslineCell[] => {
+		const whole: StatuslineCell = { block: block.name, segments: block.segments };
+		if (leadWidth + STATUSLINE_CELL_GAP + visibleWidth(cellContent(whole)) <= width) return [whole];
+		return block.segments.map((segment) => ({ block: block.name, segments: [segment] }));
+	});
+}
+
+function layoutStatuslineRows(cells: StatuslineCell[], width: number): StatuslineCell[][] {
+	const leadWidth = visibleWidth(STATUSLINE_LEAD);
+	const arrowWidth = visibleWidth(STATUSLINE_ARROW);
+	const rows: StatuslineCell[][] = [];
+	let row: StatuslineCell[] = [];
+	let rowWidth = leadWidth;
+	let lastBlock: StatuslineBlockName | undefined;
+
+	const flush = () => {
+		if (row.length === 0) return;
+		rows.push(row);
+		row = [];
+		rowWidth = leadWidth;
+		lastBlock = undefined;
+	};
+
+	for (const cell of cells) {
+		const content = STATUSLINE_CELL_GAP + visibleWidth(cellContent(cell));
+		// 每行末尾还有一枚闭合箭头，必须计入预算，否则刚好放下的行会被截掉半个片段
+		const closingWidth = arrowWidth;
+		let need = content + (lastBlock && lastBlock !== cell.block ? arrowWidth : 0);
+		if (row.length > 0 && rowWidth + need + closingWidth > width) {
+			flush();
+			need = content; // 空行没有左箭头
+		}
+		row.push(cell);
+		rowWidth += need;
+		lastBlock = cell.block;
 	}
+	flush();
+	return rows;
+}
 
-	const lastBlock = blocks.at(-1);
-	if (lastBlock) line += ansiFg(getStatuslineBlockColors(lastBlock.name).bg, "");
-	return truncateToWidth(line, width, "");
+function renderStatuslineRow(row: StatuslineCell[], width: number): string {
+	let line = ansiFg(TOKYO_NIGHT_COLORS.lead, STATUSLINE_LEAD);
+	let lastBlock: StatuslineBlockName | undefined;
+	for (const cell of row) {
+		const colors = getStatuslineBlockColors(cell.block);
+		if (lastBlock && lastBlock !== cell.block) {
+			line += ansiStyle(STATUSLINE_ARROW, { fg: getStatuslineBlockColors(lastBlock).bg, bg: colors.bg });
+		}
+		line += ansiStyle(`${" ".repeat(STATUSLINE_CELL_GAP)}${cellContent(cell)}`, colors);
+		lastBlock = cell.block;
+	}
+	if (lastBlock) line += ansiFg(getStatuslineBlockColors(lastBlock).bg, STATUSLINE_ARROW);
+	return truncateToWidth(line, width, STATUSLINE_ARROW);
+}
+
+export function renderStatusline(width: number, ctx: any, footerData: any, runtime: RuntimeState): string[] {
+	if (width <= 0) return [];
+	const cells = buildStatuslineCells(buildStatuslineBlocks(ctx, footerData, runtime), width);
+	return layoutStatuslineRows(cells, width).map((row) => renderStatuslineRow(row, width));
 }
 
 function buildStatuslineSegments(ctx: any, footerData: any, runtime: RuntimeState): StatuslineSegment[] {
@@ -221,19 +288,38 @@ function formatStatuslineSegmentText(segment: StatuslineSegment) {
 	return segment.emphasis ? `\u001b[1m${segment.text}\u001b[22m` : segment.text;
 }
 
+const EXTENSION_STATUS_ICON = "🔌";
+/** 图标(2 列) + 图标后的空格(1 列) */
+const EXTENSION_STATUS_ICON_WIDTH = 3;
+const EXTENSION_STATUS_MIN_TEXT = 8;
+const ANSI_ESCAPE = /\u001b\[[0-9;]*m/g;
+
 function renderExtensionStatusline(width: number, footerData: any) {
-	const statuses = [...footerData.getExtensionStatuses().entries()]
+	const entries = [...footerData.getExtensionStatuses().entries()]
 		.filter(([, value]) => value.trim().length > 0)
-		.map(([key, value]) => formatExtensionStatus(key, value))
 		.slice(0, 5);
-	if (statuses.length === 0) return undefined;
-	return truncateToWidth(statuses.join(ansiFg(TOKYO_NIGHT_COLORS.extensionSeparator, " • ")), width, "");
+	if (entries.length === 0) return undefined;
+	// 宽度按条数均分，避免 MCP 这类长状态被固定字数砍掉而整行留白
+	const reserved = (entries.length - 1) * visibleWidth(" • ");
+	const budget = Math.max(EXTENSION_STATUS_MIN_TEXT, Math.floor((width - reserved) / entries.length) - EXTENSION_STATUS_ICON_WIDTH);
+	const statuses = entries.map(([key, value]) => formatExtensionStatus(key, value, budget));
+	return truncateToWidth(statuses.join(ansiFg(TOKYO_NIGHT_COLORS.extensionSeparator, " • ")), width, "…");
 }
 
-function formatExtensionStatus(key: string, value: string) {
-	const stripped = value.trim().replace(new RegExp(`^${escapeRegExp(key)}\\s*:\\s*`, "iu"), "");
-	const text = truncateToWidth(stripped.replace(/\s+/g, " "), 22, "…");
-	return `${ansiFg(TOKYO_NIGHT_COLORS.runtime.fg, "🔌")} ${ansiFg(TOKYO_NIGHT_COLORS.meter.fg, text)}`;
+function formatExtensionStatus(key: string, value: string, budget: number) {
+	const stripped = stripExtensionStatusPrefix(key, value);
+	const text = truncateToWidth(stripped.replace(/\s+/g, " "), budget, "…");
+	return `${ansiFg(TOKYO_NIGHT_COLORS.runtime.fg, EXTENSION_STATUS_ICON)} ${ansiFg(TOKYO_NIGHT_COLORS.meter.fg, text)}`;
+}
+
+/** 去掉扩展自己带的 ANSI 颜色、图标与 `key:` 前缀，否则会出现 `🔌 🔌 MCP:` 这种重复并白占宽度 */
+function stripExtensionStatusPrefix(key: string, value: string) {
+	return value
+		.replace(ANSI_ESCAPE, "")
+		.trim()
+		.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, "")
+		.replace(new RegExp(`^${escapeRegExp(key)}\\s*:\\s*`, "iu"), "")
+		.trim();
 }
 
 function escapeRegExp(value: string) {
@@ -479,7 +565,7 @@ export default function (pi: ExtensionAPI) {
 				},
 				invalidate() {},
 				render(width: number) {
-					const lines = [renderStatusline(width, ctx, footerData, runtime)];
+					const lines = renderStatusline(width, ctx, footerData, runtime);
 					const extensionStatusline = renderExtensionStatusline(width, footerData);
 					if (extensionStatusline) lines.push(extensionStatusline);
 					return lines;
