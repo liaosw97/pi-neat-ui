@@ -11,7 +11,7 @@
 - 内置 statusline 支持三种样式，用 `/neat-statusline style=blocks|flat|stem` 切换：
   - `blocks`：powerline 实心色块 + 箭头分隔，视觉风格保持 `@narumitw/pi-statusline` 的样式；
   - `flat`：无底色，块之间只用暗色 `·` 分隔；
-  - `stem`：每块以同色 `▎` 竖条开头，一行放得下时就是一行；放不下才按身份/环境、状态/计量分成两行，计量贴行末右对齐。默认样式。
+  - `stem`：每块以同色 `▎` 竖条开头，一行放得下时就是一行；放不下才按身份/环境、状态/计量分成两行，计量行放不下时再折到第三行，不做右对齐。默认样式。
 - 宽度不够时 statusline 折行而不是截断，窄终端下所有片段都能看见。
 - 缓存感知 token 段：
   - `R` 表示 cache-read tokens，即使为 0 也显示；
@@ -121,7 +121,7 @@ pi -e ./pi-neat-ui/extensions/beautify-ui.ts
 
 /neat-statusline style=stem    # 窄终端：语义分行
 ░▒▓▎π sonnet-4 🧠 off   ▎📁 pi-neat-ui ▎🌿 main
-░▒▓▎⚙ idle 🪟 ctx 42% 🔢 ↑12k ↓3k ⚡62%              ▎💸 $0.12 ⏱ 5m 🕒 14:02
+░▒▓▎⚙ idle 🪟 ctx 42% 🔢 ↑12k ↓3k ⚡62%  ▎💸 $0.12 ⏱ 5m 🕒 14:02
 
 /neat-statusline style=flat
 ░▒▓ π sonnet-4 🧠 off · 📁 pi-neat-ui · 🌿 main · ⚙ idle · 🪟 ctx 42%
@@ -131,7 +131,7 @@ pi -e ./pi-neat-ui/extensions/beautify-ui.ts
 ░▒▓ π sonnet-4 🧠 off  📁 pi-neat-ui  🌿 main  ⚙ idle 🪟 ctx 42% …  💸 $0.12 ⏱ 5m 🕒 14:02
 ```
 
-- `stem`：整条放得进一行时单行显示；放不下才按语义分行（先是身份/环境，再是状态/计量），计量块贴右；折行永远落在块边界上。
+- `stem`：整条放得进一行时单行显示；放不下才按语义分行（先是身份/环境，再是状态/计量），折行永远落在块边界上。各行左对齐：把计量块推到行末会在状态行中间掏出一片空洞，所以只有状态行真的放不下时，计量块才落到自己的第三行。
 - `flat`：一条连续的流，只用暗色 `·` 标出块边界，折行处看不出断裂。
 - `blocks`：保留原来的 powerline 观感（实心底 + 箭头）。每折一行都会重复引导符并以箭头收尾，所以多行读起来像几条独立的小色块条。
 

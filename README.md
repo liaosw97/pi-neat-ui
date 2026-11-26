@@ -11,7 +11,7 @@ A local **pi** UI polish package: extension + themes.
 - Built-in statusline with three styles, switchable with `/neat-statusline style=blocks|flat|stem`:
   - `blocks` — powerline blocks with filled backgrounds and arrow separators (visual style of `@narumitw/pi-statusline`);
   - `flat` — background-free segments joined by dim `·` separators;
-  - `stem` — each block starts with a colored `▎` stem; one row when everything fits, otherwise identity/environment and status/metrics split into two rows with metrics right-aligned. Default.
+  - `stem` — each block starts with a colored `▎` stem; one row when everything fits, otherwise identity/environment and status/metrics split into two rows. Metrics wrap onto a third row instead of being pushed to the right edge. Default.
 - Statusline wraps to extra rows instead of truncating segments, so narrow terminals keep every segment visible.
 - Cache-aware token segment:
   - `R` shows cache-read tokens, displayed even when zero;
@@ -121,7 +121,7 @@ The statusline wraps onto extra rows when the terminal is narrow. Three styles r
 
 /neat-statusline style=stem      # narrow terminal: split by meaning
 ░▒▓▎π sonnet-4 🧠 off   ▎📁 pi-neat-ui ▎🌿 main
-░▒▓▎⚙ idle 🪟 ctx 42% 🔢 ↑12k ↓3k ⚡62%              ▎💸 $0.12 ⏱ 5m 🕒 14:02
+░▒▓▎⚙ idle 🪟 ctx 42% 🔢 ↑12k ↓3k ⚡62%  ▎💸 $0.12 ⏱ 5m 🕒 14:02
 
 /neat-statusline style=flat
 ░▒▓ π sonnet-4 🧠 off · 📁 pi-neat-ui · 🌿 main · ⚙ idle · 🪟 ctx 42%
@@ -131,7 +131,7 @@ The statusline wraps onto extra rows when the terminal is narrow. Three styles r
 ░▒▓ π sonnet-4 🧠 off  📁 pi-neat-ui  🌿 main  ⚙ idle 🪟 ctx 42% …  💸 $0.12 ⏱ 5m 🕒 14:02
 ```
 
-- `stem` collapses to one row when every segment fits, and only splits rows by meaning (identity/environment, then status/metrics) with the metric block right-aligned when it does not, so wrapping never splits a block mid-way.
+- `stem` collapses to one row when every segment fits, and only splits rows by meaning (identity/environment, then status/metrics), so wrapping never splits a block mid-way. Rows stay left-aligned: pushing the metric block to the right edge opens a wide gap in the middle of the status row, so it moves to its own row only once that row no longer fits.
 - `flat` keeps one continuous flow; only the dim `·` separators mark block boundaries.
 - `blocks` keeps the original powerline look: filled backgrounds and arrow separators. Each wrapped row repeats the lead bar and closes with its own arrow, so a wrapped statusline reads as several small bars instead of one.
 

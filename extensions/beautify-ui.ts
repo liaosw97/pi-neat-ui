@@ -319,73 +319,42 @@ function renderFlatRow(row: StatuslineCell[]): string {
 	return line;
 }
 
-interface StatuslinePart {
-	text: string;
-	width: number;
-}
-
-function stemCellPart(cell: StatuslineCell, previous: StatuslineCell | undefined): StatuslinePart {
+function stemCellPart(cell: StatuslineCell, previous: StatuslineCell | undefined): string {
 	const color = STATUSLINE_TEXT_COLORS[cell.block];
-	const content = cellContent(cell);
 	const plainGap = previous === undefined ? STATUSLINE_STEM : previous.block === cell.block ? " " : STATUSLINE_STEM_GAP;
 	const gap = plainGap.includes(STATUSLINE_STEM)
 		? plainGap.replace(STATUSLINE_STEM, ansiFg(color, STATUSLINE_STEM))
 		: plainGap;
-	return { text: `${gap}${ansiFg(color, content)}`, width: visibleWidth(plainGap) + visibleWidth(content) };
+	return `${gap}${ansiFg(color, cellContent(cell))}`;
 }
 
-function stemRowParts(row: StatuslineCell[]): StatuslinePart[] {
-	return row.map((cell, index) => stemCellPart(cell, row[index - 1]));
-}
-
-/** 行尾块（meter）连续片段的起点，用于右对齐。 */
-function trailingBlockStart(row: StatuslineCell[]): number {
-	const lastBlock = row.at(-1)?.block;
-	let start = row.length;
-	while (start > 0 && row[start - 1]?.block === lastBlock) start -= 1;
-	return start;
-}
-
-function partsWidth(parts: StatuslinePart[]): number {
-	let total = 0;
-	for (const part of parts) total += part.width;
-	return total;
-}
-
-function renderStemRow(row: StatuslineCell[], width: number, alignLastBlock: boolean): string {
-	const parts = stemRowParts(row);
-	const split = alignLastBlock ? trailingBlockStart(row) : parts.length;
-	const left = parts.slice(0, split);
-	const right = parts.slice(split);
-	const padding = right.length > 0 ? Math.max(0, width - visibleWidth(STATUSLINE_LEAD) - partsWidth(left) - partsWidth(right)) : 0;
+function renderStemRow(row: StatuslineCell[], width: number): string {
 	const line = [
 		ansiFg(TOKYO_NIGHT_COLORS.lead, STATUSLINE_LEAD),
-		...left.map((part) => part.text),
-		" ".repeat(padding),
-		...right.map((part) => part.text),
+		...row.map((cell, index) => stemCellPart(cell, row[index - 1])),
 	].join("");
 	return truncateToWidth(line, width, "…");
 }
 
-/** stem 的语义分行：身份/环境一行、状态/计量一行；整条能放进一行时不分行。 */
-const STEM_TIERS: { blocks: StatuslineBlockName[]; alignLastBlock: boolean }[] = [
-	{ blocks: ["header", "directory", "git"], alignLastBlock: false },
-	{ blocks: ["runtime", "meter"], alignLastBlock: true },
+/**
+ * stem 的语义分行：身份/环境一行、状态/计量一行；整条能放进一行时不分行。
+ * 不做右对齐：meter 靠右会把 79–137 列宽度下的状态行掏出几十列空洞，窄于 79 列时更会破版。
+ */
+const STEM_TIERS: StatuslineBlockName[][] = [
+	["header", "directory", "git"],
+	["runtime", "meter"],
 ];
 
 function renderStemStatusline(cells: StatuslineCell[], width: number): string[] {
 	const rows = wrapStatuslineCells(cells, width, STATUSLINE_WRAP_OPTIONS.stem);
-	if (rows.length === 1 && rows[0] !== undefined) {
-		return [renderStemRow(rows[0], width, false)];
-	}
-	return STEM_TIERS.flatMap((tier) => {
-		const rows = wrapStatuslineCells(
-			cells.filter((cell) => tier.blocks.includes(cell.block)),
+	if (rows.length === 1 && rows[0] !== undefined) return [renderStemRow(rows[0], width)];
+	return STEM_TIERS.flatMap((tier) =>
+		wrapStatuslineCells(
+			cells.filter((cell) => tier.includes(cell.block)),
 			width,
 			STATUSLINE_WRAP_OPTIONS.stem,
-		);
-		return rows.map((row, index) => renderStemRow(row, width, tier.alignLastBlock && index === rows.length - 1));
-	});
+		).map((row) => renderStemRow(row, width)),
+	);
 }
 
 export function renderStatusline(
