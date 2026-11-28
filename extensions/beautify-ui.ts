@@ -19,6 +19,7 @@ import {
 	createLsToolDefinition,
 	createReadToolDefinition,
 	createWriteToolDefinition,
+	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
@@ -60,11 +61,29 @@ interface StatuslineSegment {
 }
 
 const toolDefinitionCache = new Map<string, BuiltInToolDefinitions>();
+// Cache the resolved shell config per cwd so re-registered bash tools inherit the
+// user's `shellPath` / `shellCommandPrefix`. Without this the extension's copy of
+// the bash tool replaces pi's built-in one and loses the configured shell, so the
+// tool falls back to searching for Git Bash / bash on PATH.
+const shellConfigCache = new Map<string, { shellPath?: string; commandPrefix?: string }>();
+
+function getShellConfigForCwd(cwd: string): { shellPath?: string; commandPrefix?: string } {
+	let config = shellConfigCache.get(cwd);
+	if (!config) {
+		const settings = SettingsManager.create(cwd);
+		config = {
+			shellPath: settings.getShellPath(),
+			commandPrefix: settings.getShellCommandPrefix(),
+		};
+		shellConfigCache.set(cwd, config);
+	}
+	return config;
+}
 
 function createBuiltInToolDefinitions(cwd: string) {
 	return {
 		read: createReadToolDefinition(cwd),
-		bash: createBashToolDefinition(cwd),
+		bash: createBashToolDefinition(cwd, getShellConfigForCwd(cwd)),
 		edit: createEditToolDefinition(cwd),
 		write: createWriteToolDefinition(cwd),
 		find: createFindToolDefinition(cwd),
